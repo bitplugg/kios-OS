@@ -77,7 +77,7 @@ jobs:
           path: |
             kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
             kernel/modroot
-          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles(concat('kernel/linux-', env.KERNEL_VER, '/.config'))) }}
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-.config') }}
 
       - name: Выгрузка bzImage
         uses: actions/upload-artifact@v4
@@ -194,7 +194,7 @@ jobs:
           path: |
             kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
             kernel/modroot
-          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles(concat('kernel/linux-', env.KERNEL_VER, '/.config'))) }}
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-.config') }}
 
       - name: Восстановить пакеты
         uses: actions/cache@v4
