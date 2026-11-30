@@ -64,7 +64,7 @@ insmod all_video
 
 menuentry 'kios 0.1 (Linux 7.3.6)' {
     echo 'Загрузка kios с CD...'
-    linux   /boot/bzImage root=$ROOT_DEV rootfstype=iso9660 ro console=ttyS0
+    linux   /boot/bzImage root=$ROOT_DEV rootfstype=iso9660 ro init=/bin/bash console=ttyS0
 $INITRD_LINE
 }
 
@@ -74,7 +74,12 @@ $INITRD_LINE
 }
 
 menuentry 'kios 0.1 (verbose, без quiet)' {
-    linux   /boot/bzImage root=$ROOT_DEV rootfstype=iso9660 ro console=ttyS0 ignore_loglevel
+menuentry 'kios 0.1 (Live)' {
+    echo 'Загрузка kios Live-режима...'
+    linux   /boot/bzImage root=$ROOT_DEV rootfstype=iso9660 ro init=/bin/bash console=ttyS0 live=1
+
+}
+    linux   /boot/bzImage root=$ROOT_DEV rootfstype=iso9660 ro init=/bin/bash console=ttyS0 ignore_loglevel
 $INITRD_LINE
 }
 EOF
