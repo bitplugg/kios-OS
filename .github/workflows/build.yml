@@ -4,7 +4,7 @@
 # Исходники (ядро, busybox, coreutils, nano) скачиваются и кэшируются;
 # готовые артефакты выгружаются как Artifacts.
 #
-# Ручной запусок: Actions → Build kios ISO → Run workflow.
+# Ручной запуск: Actions → Build kios ISO → Run workflow.
 
 name: Build kios ISO
 
@@ -45,45 +45,45 @@ jobs:
         if: steps.cache-src.outputs.cache-hit != 'true'
         working-directory: kernel
         run: |
-          curl -LO "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${KERNEL_VER}.tar.xz"
+          curl -LO "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${{ env.KERNEL_VER }}.tar.xz"
           echo "  сверка sha256:"
-          sha256sum "linux-${KERNEL_VER}.tar.xz"
-          tar xf "linux-${KERNEL_VER}.tar.xz"
+          sha256sum "linux-${{ env.KERNEL_VER }}.tar.xz"
+          tar xf "linux-${{ env.KERNEL_VER }}.tar.xz"
 
       - name: Конфигурация ядра (x86_64_defconfig)
         run: |
-          make -C kernel/linux-${KERNEL_VER} x86_64_defconfig
+          make -C kernel/linux-${{ env.KERNEL_VER }} x86_64_defconfig
           # Опции kios: EFI, squashfs, iso9660, virtio, IKCONFIG (см. ROADMAP)
-          scripts/config --file kernel/linux-${KERNEL_VER}/.config \
+          scripts/config --file kernel/linux-${{ env.KERNEL_VER }}.config \
             --enable EFI --enable EFI_STUB \
             --enable SQUASHFS --enable SQUASHFS_XZ \
             --enable ISO9660_FS --enable BLK_DEV_SR \
             --enable EXT4_FS --enable TMPFS \
             --enable VIRTIO_BLK --enable VIRTIO_NET --enable VIRTIO_PCI \
             --enable IKCONFIG --enable IKCONFIG_PROC
-          make -C kernel/linux-${KERNEL_VER} olddefconfig
+          make -C kernel/linux-${{ env.KERNEL_VER }} olddefconfig
 
       - name: Сборка ядра
-        run: make -C kernel/linux-${KERNEL_VER} -j"$(nproc)"
+        run: make -C kernel/linux-${{ env.KERNEL_VER }} -j"$(nproc)"
 
       - name: Модули локально (kernel/modroot)
         run: |
-          make -C kernel/linux-${KERNEL_VER} modules_install \
+          make -C kernel/linux-${{ env.KERNEL_VER }} modules_install \
                INSTALL_MOD_PATH=kernel/modroot
 
       - name: Кэш собранного ядра
         uses: actions/cache@v4
         with:
           path: |
-            kernel/linux-${KERNEL_VER}/arch/x86_64/boot/bzImage
+            kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
             kernel/modroot
-          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-' + env.KERNEL_VER + '/.config') }}
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles(concat('kernel/linux-', env.KERNEL_VER, '/.config'))) }}
 
       - name: Выгрузка bzImage
         uses: actions/upload-artifact@v4
         with:
           name: bzImage
-          path: kernel/linux-${KERNEL_VER}/arch/x86_64/boot/bzImage
+          path: kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
           retention-days: 7
 
   # -------------------------------------------------------------------------
@@ -194,7 +194,7 @@ jobs:
           path: |
             kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
             kernel/modroot
-          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-' + env.KERNEL_VER + '/.config') }}
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles(concat('kernel/linux-', env.KERNEL_VER, '/.config'))) }}
 
       - name: Восстановить пакеты
         uses: actions/cache@v4
