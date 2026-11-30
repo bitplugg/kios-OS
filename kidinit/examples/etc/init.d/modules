@@ -1,0 +1,48 @@
+#!/sbin/kidinit-run
+# title: Kernel modules
+# keyword: hw
+# need: mount-proc
+# provide: modules
+# retry: 2
+
+MODCONF=/etc/conf.d/modules
+
+load_one() {
+    # $1 — имя модуля
+    if modprobe "$1" 2>/dev/null; then
+        echo "modules: загружен $1"
+    else
+        echo "modules: не удалось загрузить $1 (возможно, встроено в ядро)"
+    fi
+}
+
+load_list() {
+    # список имён модулей, по одному в строке; строки «# ...» — комментарии
+    [ -f "$1" ] || return 0
+    while IFS= read -r m; do
+        case "$m" in
+            ''|\#*) continue ;;
+        esac
+        load_one "$m"
+    done < "$1"
+    return 0
+}
+
+start() {
+    # дополнительные настройки из /etc/conf.d/modules (MODULES="...")
+    if [ -f "$MODCONF" ]; then
+        . "$MODCONF"
+    fi
+    echo "modules: загрузка модулей ядра"
+    load_list /etc/modules.load
+    # переменная MODULES из conf.d — через пробел
+    for m in ${MODULES:-}; do
+        load_one "$m"
+    done
+    return 0
+}
+
+stop() {
+    echo "modules: модули не выгружаются (могут быть заняты)"
+    return 0
+}

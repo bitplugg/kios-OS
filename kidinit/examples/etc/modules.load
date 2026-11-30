@@ -1,0 +1,4 @@
+# /etc/modules.load — модули, загружаемые сервисом modules (по одному в строке)
+# Пример:
+# virtio_blk
+# virtio_net

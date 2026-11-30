@@ -1,0 +1,12 @@
+# Large files excluded from git (available as build artifacts)
+# Kernel source
+kernel/linux-*/
+# Build results
+results/
+*.img
+*.iso
+*.tar.xz
+*.tar.zst
+*.kpmpkg
+# User notes
+TODO.md

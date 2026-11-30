@@ -1,0 +1,5 @@
+# /etc/conf.d/modules — настройки сервиса модулей (см. /etc/init.d/modules)
+
+# модули, которые нужно догрузить через modprobe вдобавок
+# к списку из /etc/modules.load (через пробел)
+MODULES=""

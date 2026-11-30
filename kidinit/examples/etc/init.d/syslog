@@ -1,0 +1,38 @@
+#!/sbin/kidinit-run
+# title: System log daemon
+# keyword: log daemon
+# need: mount-proc
+# provide: logging
+# fallback: /bin/echo "syslog: недоступен, журналы только на консоли"
+
+SYSLOGD=/sbin/syslogd
+
+start() {
+    echo "syslog: старт демона журналирования"
+    if [ -x "$SYSLOGD" ]; then
+        "$SYSLOGD" -C 64 2>/dev/null || "$SYSLOGD"
+        echo "syslog: запущен ($SYSLOGD)"
+    elif command -v syslogd >/dev/null 2>&1; then
+        syslogd
+        echo "syslog: запущен (syslogd из PATH)"
+    else
+        echo "syslog: syslogd не найден — журналируем только в консоль"
+    fi
+    return 0
+}
+
+stop() {
+    if command -v syslogd >/dev/null 2>&1 || [ -x "$SYSLOGD" ]; then
+        killall syslogd 2>/dev/null && echo "syslog: остановлен"
+    fi
+    return 0
+}
+
+status() {
+    if pidof syslogd >/dev/null 2>&1; then
+        echo "syslog: работает (pid $(pidof syslogd))"
+        return 0
+    fi
+    echo "syslog: не работает"
+    return 3
+}

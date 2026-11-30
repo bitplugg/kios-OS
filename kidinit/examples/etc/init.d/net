@@ -1,0 +1,43 @@
+#!/sbin/kidinit-run
+# title: Network
+# keyword: net
+# need: modules
+# provide: net
+# retry: 1
+
+NETCONF=/etc/conf.d/net
+
+start() {
+    if [ -f "$NETCONF" ]; then
+        . "$NETCONF"
+    fi
+
+    echo "net: поднимаю loopback"
+    ip link set lo up 2>/dev/null || ifconfig lo up 2>/dev/null || true
+
+    if [ -z "${NET_IFACE:-}" ]; then
+        echo "net: интерфейс не задан (NET_IFACE пуст) — только lo"
+        return 0
+    fi
+
+    if [ "${NET_DHCP:-no}" = "yes" ]; then
+        echo "net: DHCP на $NET_IFACE"
+        ip link set "$NET_IFACE" up 2>/dev/null || true
+        udhcpc -i "$NET_IFACE" -b -q 2>/dev/null || \
+            echo "net: udhcpc недоступен"
+    else
+        echo "net: статический адрес $NET_IP/$NET_PREFIX на $NET_IFACE"
+        ip link set "$NET_IFACE" up 2>/dev/null || true
+        ip addr add "$NET_IP/${NET_PREFIX:-24}" dev "$NET_IFACE" 2>/dev/null || \
+            echo "net: не удалось назначить адрес"
+    fi
+    return 0
+}
+
+stop() {
+    if [ -n "${NET_IFACE:-}" ]; then
+        echo "net: сбрасываю адреса $NET_IFACE"
+        ip addr flush dev "$NET_IFACE" 2>/dev/null || true
+    fi
+    return 0
+}

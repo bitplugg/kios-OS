@@ -1,0 +1,5 @@
+# /etc/conf.d/kidinit — настройки самой init-системы kidinit
+#
+# RUNLEVEL — runlevel по умолчанию, если его не передали ни аргументом
+# (kidinit 3), ни строкой команды ядра (runlevel=3 / single).
+RUNLEVEL=3

@@ -1,0 +1,33 @@
+#!/sbin/kidinit-run
+# title: Essential filesystems (proc, sys, dev)
+# keyword: fs
+# provide: proc
+# retry: 1
+
+# Проверка, смонтирован ли каталог (читаем /proc/mounts, утилита
+# mountpoint может отсутствовать в минимальной системе).
+is_mounted() {
+    grep -q " $1 " /proc/mounts 2>/dev/null
+}
+
+start() {
+    echo "mount-proc: проверяю essential filesystems"
+    # mkdir -p — защита: на read-only корне (ISO) каталог может отсутствовать,
+    # а mount требует существующей точки монтирования
+    mkdir -p /proc /sys /dev /run /tmp 2>/dev/null
+    is_mounted /proc || mount -t proc     proc     /proc || return 1
+    is_mounted /sys  || mount -t sysfs    sysfs    /sys  || return 1
+    is_mounted /dev  || mount -t devtmpfs devtmpfs /dev  || return 1
+    # /run и /tmp — всегда RAM-диски: работают и на read-only корне (ISO),
+    # и на обычной ext4 (там /tmp просто перестанет быть постоянным)
+    is_mounted /run  || mount -t tmpfs -o mode=755  tmpfs /run  || return 1
+    is_mounted /tmp  || mount -t tmpfs -o mode=1777 tmpfs /tmp  || return 1
+    return 0
+}
+
+stop() {
+    # essential FS останавливаем только при завершении системы —
+    # в этот момент все остальные сервисы уже остановлены
+    echo "mount-proc: essential filesystems остаются смонтированными"
+    return 0
+}

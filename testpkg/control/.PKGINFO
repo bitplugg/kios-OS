@@ -1,0 +1,6 @@
+pkgname=hello
+pkgver=1.0
+pkgdesc="hello"
+arch=x86_64
+license=GPL
+depends=

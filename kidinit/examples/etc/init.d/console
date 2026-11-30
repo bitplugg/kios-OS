@@ -1,0 +1,41 @@
+#!/sbin/kidinit-run
+# title: Console shell
+# keyword: console getty tty
+# need: mount-proc
+# provide: console
+# after: net syslog
+
+# Поднимает пользовательскую оболочку на /dev/console.
+# start() немедленно отдаёт слот семафора kidinit, потому что шелл
+# запускается в фоне (setsid + &) и перепорождается на PID 1:
+# параллельный планировщик не блокируется на «вечном» сервисе.
+
+CONSOLE=${CONSOLE:-/dev/console}
+SHELL_BIN=${SHELL_BIN:-/bin/sh}
+
+start() {
+    [ -c "$CONSOLE" ] || {
+        echo "console: нет устройства $CONSOLE"
+        return 1
+    }
+
+    # Приглашение на время загрузки, чтобы консоль не выглядела пустой
+    if [ -x /bin/busybox ] || [ -x /bin/echo ]; then
+        echo "" > "$CONSOLE" 2>/dev/null
+        echo "kios: запускаю оболочку ($SHELL_BIN)" > "$CONSOLE" 2>/dev/null
+    fi
+
+    # setsid — новый сеанс (не аттачимся к родителю-скрипту),
+    # фоновый запуск — скрипт завершается и освобождает слот.
+    setsid "$SHELL_BIN" -l < "$CONSOLE" > "$CONSOLE" 2>&1 &
+    echo "console: оболочка запущена (pid $!)"
+    return 0
+}
+
+stop() {
+    # Останавливаем все оболочки, открытые на консоли
+    echo "console: закрываю оболочки консоли"
+    pkill -HUP -t "$(tty 2>/dev/null | sed 's|/dev/||')" 2>/dev/null
+    pkill -HUP -f "$SHELL_BIN" 2>/dev/null
+    return 0
+}

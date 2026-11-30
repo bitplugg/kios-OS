@@ -1,0 +1,283 @@
+# CI/CD kios: сборка ядра → пакеты → rootfs → initramfs → ISO → загрузочный тест
+#
+# Философия: воспроизводимая сборка из исходников на чистом Arch Linux.
+# Исходники (ядро, busybox, coreutils, nano) скачиваются и кэшируются;
+# готовые артефакты выгружаются как Artifacts.
+#
+# Ручной запусок: Actions → Build kios ISO → Run workflow.
+
+name: Build kios ISO
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+env:
+  KERNEL_VER: "7.3.6"
+
+jobs:
+  # -------------------------------------------------------------------------
+  # 1. Ядро: скачивание (с кэшем) + конфигурация + сборка + modules_install
+  # -------------------------------------------------------------------------
+  kernel:
+    name: Kernel ${{ env.KERNEL_VER }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Кэш исходников ядра
+        id: cache-src
+        uses: actions/cache@v4
+        with:
+          path: kernel
+          key: kernel-src-${{ env.KERNEL_VER }}
+
+      - name: Скачать ядро (если нет в кэше)
+        if: steps.cache-src.outputs.cache-hit != 'true'
+        working-directory: kernel
+        run: |
+          curl -LO "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${KERNEL_VER}.tar.xz"
+          echo "  сверка sha256:"
+          sha256sum "linux-${KERNEL_VER}.tar.xz"
+          tar xf "linux-${KERNEL_VER}.tar.xz"
+
+      - name: Конфигурация ядра (x86_64_defconfig)
+        run: |
+          make -C kernel/linux-${KERNEL_VER} x86_64_defconfig
+          # Опции kios: EFI, squashfs, iso9660, virtio, IKCONFIG (см. ROADMAP)
+          scripts/config --file kernel/linux-${KERNEL_VER}/.config \
+            --enable EFI --enable EFI_STUB \
+            --enable SQUASHFS --enable SQUASHFS_XZ \
+            --enable ISO9660_FS --enable BLK_DEV_SR \
+            --enable EXT4_FS --enable TMPFS \
+            --enable VIRTIO_BLK --enable VIRTIO_NET --enable VIRTIO_PCI \
+            --enable IKCONFIG --enable IKCONFIG_PROC
+          make -C kernel/linux-${KERNEL_VER} olddefconfig
+
+      - name: Сборка ядра
+        run: make -C kernel/linux-${KERNEL_VER} -j"$(nproc)"
+
+      - name: Модули локально (kernel/modroot)
+        run: |
+          make -C kernel/linux-${KERNEL_VER} modules_install \
+               INSTALL_MOD_PATH=kernel/modroot
+
+      - name: Кэш собранного ядра
+        uses: actions/cache@v4
+        with:
+          path: |
+            kernel/linux-${KERNEL_VER}/arch/x86_64/boot/bzImage
+            kernel/modroot
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-' + env.KERNEL_VER + '/.config') }}
+
+      - name: Выгрузка bzImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: bzImage
+          path: kernel/linux-${KERNEL_VER}/arch/x86_64/boot/bzImage
+          retention-days: 7
+
+  # -------------------------------------------------------------------------
+  # 2. Пакеты Фазы 2: busybox, coreutils, nano (кэш DESTDIR)
+  # -------------------------------------------------------------------------
+  packages:
+    name: Packages (busybox/coreutils/nano)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Пакеты хоста
+        run: sudo pacman -Syu --noconfirm --needed base-devel curl zstd
+
+      - name: Кэш собранных пакетов
+        id: cache-pkgs
+        uses: actions/cache@v4
+        with:
+          path: |
+            results/toolchain-root
+            packages/busybox
+          key: packages-${{ hashFiles('results/mkrootfs.sh', 'packages/**/README*') }}
+
+      - name: Сборка пакетов (если нет кэша)
+        if: steps.cache-pkgs.outputs.cache-hit != 'true'
+        run: |
+          echo "Собираю coreutils и nano в results/toolchain-root..."
+          # Порядок и флаги — в results/mkrootfs.sh (секция 4.6):
+          # coreutils: ./configure --prefix=/usr --disable-nls && make && make DESTDIR=... install
+          # nano:      ./configure --prefix=/usr --sysconfdir=/etc --disable-nls && ...
+          set -e
+          mkdir -p results/toolchain-root
+          # coreutils
+          cd packages/coreutils
+          if [ ! -d coreutils-9.12 ]; then
+            curl -LO https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
+            tar xf coreutils-9.12.tar.xz
+          fi
+          cd coreutils-9.12
+          ./configure --prefix=/usr --disable-nls >/dev/null
+          make -j"$(nproc)" >/dev/null
+          make DESTDIR="$GITHUB_WORKSPACE/results/toolchain-root" install >/dev/null
+          cd ../..
+          # nano
+          cd packages/nano
+          if [ ! -d nano-9.3 ]; then
+            curl -LO https://www.nano-editor.org/dist/v9/nano-9.3.tar.xz || \
+            curl -LO https://www.nano-editor.org/dist/v8/nano-8.7.1.tar.xz
+            tar xf nano-*.tar.xz
+          fi
+          cd nano-9.3
+          ./configure --prefix=/usr --sysconfdir=/etc --disable-nls >/dev/null
+          make -j"$(nproc)" >/dev/null
+          make DESTDIR="$GITHUB_WORKSPACE/results/toolchain-root" install >/dev/null
+
+      - name: Кэшируем результат
+        if: steps.cache-pkgs.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            results/toolchain-root
+            packages/busybox
+          key: packages-${{ hashFiles('results/mkrootfs.sh', 'packages/**/README*') }}
+
+  # -------------------------------------------------------------------------
+  # 3. kidinit + kpm: сборка и проверка (clang/gcc, -Wall -Wextra)
+  # -------------------------------------------------------------------------
+  c-programs:
+    name: kidinit + kpm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Пакеты хоста
+        run: sudo pacman -Syu --noconfirm --needed base-devel
+
+      - name: kidinit (статическая сборка, -Wall -Wextra)
+        run: make -C kidinit clean && make -C kidinit STATIC=1
+
+      - name: kpm (если есть Makefile)
+        run: |
+          if [ -f kpm/Makefile ]; then
+            make -C kpm clean 2>/dev/null || true
+            make -C kpm
+          else
+            echo "kpm ещё не собран — пропускаю"
+          fi
+
+  # -------------------------------------------------------------------------
+  # 4. ISO: rootfs → initramfs (dracut) → ISO + smoke-тесты содержимого
+  # -------------------------------------------------------------------------
+  iso:
+    name: rootfs + initramfs + ISO
+    runs-on: ubuntu-latest
+    needs: [kernel, packages, c-programs]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Пакеты хоста
+        run: sudo pacman -Syu --noconfirm --needed base-devel grub xorriso dosfstools mtools dracut zstd
+
+      - name: Восстановить собранное ядро
+        uses: actions/cache@v4
+        with:
+          path: |
+            kernel/linux-${{ env.KERNEL_VER }}/arch/x86_64/boot/bzImage
+            kernel/modroot
+          key: kernel-build-${{ env.KERNEL_VER }}-${{ hashFiles('kernel/linux-' + env.KERNEL_VER + '/.config') }}
+
+      - name: Восстановить пакеты
+        uses: actions/cache@v4
+        with:
+          path: |
+            results/toolchain-root
+            packages/busybox
+          key: packages-${{ hashFiles('results/mkrootfs.sh', 'packages/**/README*') }}
+
+      - name: Проверка восстановления
+        run: |
+          test -f kernel/linux-${KERNEL_VER}/arch/x86_64/boot/bzImage
+          test -d results/toolchain-root/usr/bin
+          ls results/toolchain-root/usr/bin | head
+
+      - name: Сборка kidinit
+        run: make -C kidinit clean && make -C kidinit STATIC=1
+
+      - name: Сборка rootfs
+        run: ./results/mkrootfs.sh
+
+      - name: Smoke-тесты rootfs
+        run: |
+          set -e
+          # coreutils из репозитория проекта
+          results/rootfs/usr/bin/ls --version | grep -q "GNU coreutils"
+          results/rootfs/usr/bin/nano --version | grep -q "GNU nano"
+          # статические бинарники kidinit
+          test -x results/rootfs/sbin/init
+          test -x results/rootfs/sbin/kidinit-run
+          # пользователи и sudo (Фаза 3)
+          grep -q '^kios:' results/rootfs/etc/passwd
+          test -f results/rootfs/etc/shadow
+          test -f results/rootfs/etc/sudoers
+          echo "smoke-тесты ОК"
+
+      - name: Сборка initramfs (dracut)
+        run: ./scripts/mkinitramfs.sh
+
+      - name: Сборка ISO
+        run: ./scripts/mkiso.sh
+
+      - name: Проверка ISO
+        run: |
+          set -e
+          test -s results/kios.iso
+          ls -lh results/kios.iso
+          # в ISO должны попасть ядро и initramfs
+          xorriso -indev results/kios.iso -find / -name bzImage 2>/dev/null | grep -q bzImage
+          xorriso -indev results/kios.iso -find / -name initramfs.img 2>/dev/null | grep -q initramfs.img
+          echo "ISO ОК"
+
+      - name: Загрузочный тест в QEMU (без KVM, эмуляция)
+        run: |
+          sudo pacman -Syu --noconfirm --needed qemu-system-x86
+          # Таймаут защищает от зависшей загрузки: если шелл не появился —
+          # grep не найдёт маркер и job упадёт.
+          timeout 300 bash -c '
+            { sleep 90;
+              echo "echo CI_BOOT_OK";
+              sleep 5;
+              echo "poweroff -f";
+              sleep 10;
+            } | qemu-system-x86_64 \
+                -m 1024 -smp 2 \
+                -cdrom results/kios.iso -boot d \
+                -nographic -no-reboot \
+                2>&1 | tee /tmp/boot.log
+          ' || true
+          grep -q "CI_BOOT_OK" /tmp/boot.log
+          grep -q "удачно=5" /tmp/boot.log || grep -q "5/5" /tmp/boot.log
+          echo "загрузочный тест ОК"
+
+      - name: Выгрузка ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: kios-${{ env.KERNEL_VER }}-iso
+          path: results/kios.iso
+          retention-days: 14
+
+      - name: Выгрузка rootfs.tar.gz
+        uses: actions/upload-artifact@v4
+        with:
+          name: kios-rootfs
+          path: results/rootfs.tar.gz
+          retention-days: 7
